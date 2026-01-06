@@ -105,8 +105,6 @@ echo "  • New Version: $NEW_VERSION"
 echo "  • Files to be committed:"
 echo "    - pyproject.toml"
 echo "    - anywidget_glsl/__init__.py"
-echo "    - CHANGELOG.md"
-echo "    - RELEASE_CHECKLIST.md"
 
 if ! confirm "Version numbers look correct?"; then
   print_warning "Please update version numbers manually and run this script again"
@@ -125,7 +123,7 @@ fi
 
 # Commit version change
 print_step "Committing release"
-git add pyproject.toml anywidget_glsl/__init__.py CHANGELOG.md RELEASE_CHECKLIST.md
+git add pyproject.toml anywidget_glsl/__init__.py
 git commit -m "chore: prepare release v$NEW_VERSION"
 
 # Push changes
