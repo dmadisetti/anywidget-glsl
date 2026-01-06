@@ -111,11 +111,6 @@ if ! confirm "Version numbers look correct?"; then
   exit 1
 fi
 
-if ! confirm "CHANGELOG.md is up to date?"; then
-  print_warning "Please update CHANGELOG.md and run this script again"
-  exit 1
-fi
-
 if ! confirm "Proceed with release?"; then
   print_warning "Release cancelled"
   exit 1
@@ -124,7 +119,7 @@ fi
 # Commit version change
 print_step "Committing release"
 git add pyproject.toml anywidget_glsl/__init__.py
-git commit -m "chore: prepare release v$NEW_VERSION"
+git commit -m "chore: prepare release v$NEW_VERSION" || echo "Already committed"
 
 # Push changes
 if confirm "Push changes to remote?"; then
