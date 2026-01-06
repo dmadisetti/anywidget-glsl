@@ -1,0 +1,28 @@
+{
+	"name": "@dmadisetti/anywidget-glsl",
+	"scripts": {
+		"build": "rspack build -c ./packages/anywidget/scripts/jlab.config.cjs",
+		"build:packages": "tsc --build && pnpm --filter=\"./packages/**\" -r build && pnpm publint",
+		"clean": "rm -rf dist anywidget/nbextension/index.js anywidget/labextension && pnpm -r exec rm -rf dist",
+		"version": "changeset version",
+		"test": "vitest",
+		"typecheck": "tsc --build",
+		"fix": "biome check --write .",
+		"publint": "pnpm --recursive --filter=\"./packages/**\" exec publint"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^1.9.4",
+		"@changesets/cli": "^2.29.0",
+		"@svitejs/changesets-changelog-github-compact": "^1.2.0",
+		"@vitest/browser": "^3.1.2",
+		"esbuild": "^0.25.2",
+		"publint": "^0.3.12",
+		"typescript": "^5.8.3",
+		"vitest": "^3.1.2"
+	},
+	"packageManager": "pnpm@9.10.0",
+	"dependencies": {
+		"@anywidget/monorepo": "link:",
+		"@dmadisetti/anywidget-glsl": "link:"
+	}
+}
