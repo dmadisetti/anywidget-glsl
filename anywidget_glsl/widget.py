@@ -106,6 +106,17 @@ class ToyGLSL(GLSLWidget):
             self._keyboard = bool(self.keyboard)
         if hasattr(self, "backbuffer"):
             self._backbuffer = bool(self.backbuffer)
+        if hasattr(self, "audio"):
+            self._audio = bool(self.audio)
+        if hasattr(self, "preserve"):
+            self._preserve = bool(self.preserve)
+        # audio / per-frame-uniform source wiring (host-supplied via globalThis hooks)
+        if hasattr(self, "audio_key"):
+            self._audioKey = str(self.audio_key)
+        if hasattr(self, "uniform_key"):
+            self._uniformKey = str(self.uniform_key)
+        if hasattr(self, "frame_uniforms"):
+            self._frameUniforms = list(self.frame_uniforms)
 
         # Collect declared uniforms (Uniform/Texture traits on the class)
         uniforms = {
@@ -204,6 +215,7 @@ class ToyGLSL(GLSLWidget):
                         "webcam": get("webcam"),
                         "keyboard": get("keyboard"),
                         "backbuffer": get("backbuffer"),
+                        "audio": get("audio"),
                         "out": out_name,
                         "inputs": inputs,
                     }
@@ -271,6 +283,7 @@ class ToyGLSL(GLSLWidget):
                             "webcam": get("webcam"),
                             "keyboard": get("keyboard"),
                             "backbuffer": get("backbuffer"),
+                            "audio": get("audio"),
                             "out": out_name,
                             "inputs": inputs,
                         }
@@ -292,6 +305,13 @@ class ToyGLSL(GLSLWidget):
     _webcam = traitlets.Bool(False).tag(sync=True)
     _keyboard = traitlets.Bool(False).tag(sync=True)
     _backbuffer = traitlets.Bool(False).tag(sync=True)
+    # audio / per-frame uniform source (fed by globalThis provider hooks)
+    _audio = traitlets.Bool(False).tag(sync=True)
+    _audioKey = traitlets.Unicode("").tag(sync=True)
+    _uniformKey = traitlets.Unicode("").tag(sync=True)
+    _frameUniforms = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    # keep the drawing buffer readable (toDataURL / screenshots); costs a little
+    _preserve = traitlets.Bool(False).tag(sync=True)
     _passes = traitlets.List(traitlets.Dict()).tag(sync=True)
     _uniforms = traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()).tag(
         sync=True

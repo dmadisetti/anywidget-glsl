@@ -247,6 +247,66 @@ function createKeyboard(gl) {
   return { texture, setKey, upload };
 }
 
+// Audio provider: a 512x2 texture — row 0 = FFT (byte frequency), row 1 =
+// waveform (byte time-domain), Shadertoy-style. The AnalyserNode comes from a
+// host hook `globalThis.anywidgetGlslAudio(key)` (e.g. strudel's per-cell
+// analyser); if absent, falls back to a mic-backed analyser. `level` is the
+// mean normalized magnitude (handy for pulsing).
+function createAudio(gl, key) {
+  const W = 512, H = 2;
+  const data = new Uint8Array(W * H * 4);
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+
+  let analyser = null, freq = null, wave = null, ownedCtx = null, level = 0;
+  function setAnalyser(a) {
+    analyser = a;
+    freq = new Uint8Array(a.frequencyBinCount);
+    wave = new Uint8Array(a.fftSize);
+  }
+  try {
+    const provided = globalThis.anywidgetGlslAudio && globalThis.anywidgetGlslAudio(key);
+    if (provided) setAnalyser(provided);
+  } catch (e) {}
+  if (!analyser) {   // mic fallback
+    (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        ownedCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = ownedCtx.createMediaStreamSource(stream);
+        const a = ownedCtx.createAnalyser(); a.fftSize = 1024; src.connect(a);
+        setAnalyser(a);
+      } catch (e) {}
+    })();
+  }
+
+  const upload = () => {
+    if (!analyser) {   // late-binding: host analyser may appear after start
+      try { const p = globalThis.anywidgetGlslAudio && globalThis.anywidgetGlslAudio(key); if (p) setAnalyser(p); } catch (e) {}
+      if (!analyser) return;
+    }
+    analyser.getByteFrequencyData(freq);
+    analyser.getByteTimeDomainData(wave);
+    let sum = 0;
+    for (let x = 0; x < W; x++) {
+      const fv = freq[Math.floor(x * freq.length / W)] || 0;
+      const wv = wave.length ? (wave[Math.floor(x * wave.length / W)] || 128) : 128;
+      const r0 = x * 4;          data[r0] = fv; data[r0 + 1] = fv; data[r0 + 2] = fv; data[r0 + 3] = 255;
+      const r1 = (W + x) * 4;    data[r1] = wv; data[r1 + 1] = wv; data[r1 + 2] = wv; data[r1 + 3] = 255;
+      sum += fv;
+    }
+    level = sum / (W * 255);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  };
+  return { texture, upload, get level() { return level; }, dispose() { try { ownedCtx && ownedCtx.close(); } catch (e) {} } };
+}
+
 function shader({
   width = 200,
   height = 480,
@@ -380,6 +440,11 @@ function shader({
       });
     }
 
+    // Audio source + host per-frame uniforms (fed by globalThis hooks)
+    const audioEnabled = !!globals.audio;
+    const frameUniformNames = Array.isArray(globals.frameUniforms) ? globals.frameUniforms : [];
+    const audioSrc = audioEnabled ? createAudio(gl, globals.audioKey) : null;
+
     // Per-pass programs and state
     const passList = (passes && passes.length) ? passes : [{
       name: "Main",
@@ -389,6 +454,7 @@ function shader({
       webcam: !!globals.webcam,
       keyboard: !!globals.keyboard,
       backbuffer: !!globals.backbuffer,
+      audio: !!globals.audio,
     }];
 
     const compiled = [];
@@ -463,6 +529,10 @@ function shader({
       if (p.webcam) decl += `\nuniform sampler2D iWebcam;`;
       if (p.keyboard) decl += `\nuniform sampler2D iKeyboard;`;
       if (p.backbuffer) decl += `\nuniform sampler2D iBackbuffer;`;
+      if (p.audio) {
+        decl += `\nuniform sampler2D iAudio;\nuniform float iAudioLevel;`;
+        for (const fn of frameUniformNames) decl += `\nuniform float ${fn};`;
+      }
       const pInputs = Array.isArray(p.inputs) ? p.inputs : [];
       for (const inp of pInputs) {
         const t = inp.type || "sampler2D";
@@ -491,6 +561,8 @@ function shader({
           iMouse: p.mouse ? gl.getUniformLocation(prog, "iMouse") : null,
           iWebcam: p.webcam ? gl.getUniformLocation(prog, "iWebcam") : null,
           iKeyboard: p.keyboard ? gl.getUniformLocation(prog, "iKeyboard") : null,
+          iAudio: p.audio ? gl.getUniformLocation(prog, "iAudio") : null,
+          iAudioLevel: p.audio ? gl.getUniformLocation(prog, "iAudioLevel") : null,
         };
 
         // Global uniforms
@@ -582,6 +654,8 @@ function shader({
           iMouse: p.mouse ? gl.getUniformLocation(prog, "iMouse") : null,
           iWebcam: p.webcam ? gl.getUniformLocation(prog, "iWebcam") : null,
           iKeyboard: p.keyboard ? gl.getUniformLocation(prog, "iKeyboard") : null,
+          iAudio: p.audio ? gl.getUniformLocation(prog, "iAudio") : null,
+          iAudioLevel: p.audio ? gl.getUniformLocation(prog, "iAudioLevel") : null,
           iBackbuffer: p.backbuffer ? gl.getUniformLocation(prog, "iBackbuffer") : null,
           iPrevPass: i > 0 ? gl.getUniformLocation(prog, "iPrevPass") : null,
         };
@@ -671,13 +745,21 @@ function shader({
     let lastTime = performance.now() * 0.001;
     let frameCount = 0;
     let frame;
-    const animate = passList.some(p => p.time || p.webcam || p.backbuffer);
+    const animate = passList.some(p => p.time || p.webcam || p.backbuffer || p.audio);
     function drawFrame() {
       const now = performance.now() * 0.001;
       const dt = Math.max(1e-6, now - lastTime);
       const fps = 1.0 / dt;
       lastTime = now;
       frameCount++;
+
+      // Audio source (uploaded once per frame) + host per-frame uniforms
+      if (audioSrc) audioSrc.upload();
+      let extUniforms = null;
+      if (audioEnabled && frameUniformNames.length) {
+        try { extUniforms = (globalThis.anywidgetGlslUniforms && globalThis.anywidgetGlslUniforms(globals.uniformKey)) || {}; }
+        catch (e) { extUniforms = {}; }
+      }
 
       let prevTex = null;
       const hasPipeline = compiled.some(c => c.type === 'pipeline');
@@ -724,6 +806,23 @@ function shader({
           gl.bindTexture(gl.TEXTURE_2D, keyboard.texture);
           gl.uniform1i(c.loc.iKeyboard, texUnit);
           texUnit++;
+        }
+
+        // Audio texture + level + host per-frame uniforms
+        if (c.spec.audio && audioSrc) {
+          if (c.loc.iAudio) {
+            gl.activeTexture(gl.TEXTURE0 + texUnit);
+            gl.bindTexture(gl.TEXTURE_2D, audioSrc.texture);
+            gl.uniform1i(c.loc.iAudio, texUnit);
+            texUnit++;
+          }
+          if (c.loc.iAudioLevel) gl.uniform1f(c.loc.iAudioLevel, audioSrc.level);
+          if (extUniforms) {
+            for (const fn of frameUniformNames) {
+              const l = gl.getUniformLocation(c.prog, fn);
+              if (l) gl.uniform1f(l, +extUniforms[fn] || 0);
+            }
+          }
         }
 
         // Chain previous pass output (implicit, image-only)
@@ -886,6 +985,7 @@ function shader({
         // Stop animation
         if (frame) cancelAnimationFrame(frame);
         frame = undefined;
+        try { if (audioSrc) audioSrc.dispose(); } catch {}
         // Remove input listeners
         try {
           canvas.removeEventListener("contextmenu", (e) => e.preventDefault());
@@ -958,12 +1058,16 @@ function render({ model, el }) {
       webcam: model.get("_webcam"),
       keyboard: model.get("_keyboard"),
       backbuffer: model.get("_backbuffer"),
+      audio: model.get("_audio"),
+      audioKey: model.get("_audioKey"),
+      uniformKey: model.get("_uniformKey"),
+      frameUniforms: model.get("_frameUniforms") || [],
     };
     canvas = shader({
       width: model.get("_width"),
       height: model.get("_height"),
       devicePixelRatio: window.devicePixelRatio,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: !!model.get("_preserve"),
       visibility: true,
       inputs: inputs,
       passes: passes,
