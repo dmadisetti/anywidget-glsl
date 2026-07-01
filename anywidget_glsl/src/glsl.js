@@ -1094,9 +1094,12 @@ function render({ model, el }) {
       }
     });
   }
-  // Disposal from Python
+  // Disposal from Python — only when _destroy is actually set. (Guard the value:
+  // some hosts replay/re-emit all traits after render — e.g. marimo >=0.23.12's
+  // reemitState() — which fires change:_destroy with a falsy value and would
+  // otherwise tear down the freshly-mounted canvas.)
   model.on('change:_destroy', () => {
-    try { if (canvas.destroy) canvas.destroy(); } catch {}
+    try { if (model.get('_destroy') && canvas.destroy) canvas.destroy(); } catch {}
   });
 
   // Attribute changes (pipeline): re-upload buffers and redraw
